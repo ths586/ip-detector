@@ -1,16 +1,19 @@
 /**
  * my-ip-panel — 完整 Cloudflare Worker
- * Version: 2026.12.06-liquid-glass-v3
+ * Version: 2026.12.06-privacy9-v1
  *
+ * 双栈识别：无论开不开魔法（VPN/代理），都能精准识别你的出口 IPv4 / IPv6。
+ * 9 项隐私指标：VPN、代理 Proxy、Tor、机房 Hosting、中继 Relay、卫星网络、
+ *              WebRTC 泄露、双栈出口一致性、真实 IP 暴露评估。
  * 下载测速：10MB / 25MB / 50MB / 100MB / 500MB / 1GB / 2GB
  * 上传测速：1MB / 5MB / 10MB
- * IP 数据源：Cloudflare request.cf、ipwho.is、ipapi.co、RDAP
+ * IP 数据源：Cloudflare request.cf、ipwho.is、ipapi.co、ipapi.is、RDAP
  * 可选 AbuseIPDB：通过 Worker Secret ABUSEIPDB_API_KEY 启用
  *
  * 部署：Workers & Pages → my-ip-panel → Edit code → 全选替换 → Deploy
  */
 
-const VERSION = "2026.12.06-liquid-glass-v3";
+const VERSION = "2026.12.06-privacy9-v1";
 const MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const DOWNLOAD_CHUNK = 1024 * 1024;
@@ -48,6 +51,14 @@ function isValidIP(ip) {
   // Basic IPv6 syntax validation. URL encoding is still applied before lookup.
   return ip.includes(":") && /^[0-9a-fA-F:.]+$/.test(ip) &&
     ip.split(":").length >= 3;
+}
+
+// 返回第一个可用的布尔信号；null 表示数据源未提供该字段。
+function firstBool(values) {
+  for (const value of values) {
+    if (typeof value === "boolean") return value;
+  }
+  return null;
 }
 
 async function fetchJSON(url, timeoutMs = 7000, headers = {}) {
@@ -95,7 +106,16 @@ async function lookupIP(ip, request, env) {
         }
         return sourceResult("ipapi.co", data);
       })
-      .catch(error => sourceResult("ipapi.co", null, error))
+      .catch(error => sourceResult("ipapi.co", null, error)),
+
+    fetchJSON("https://ipapi.is/json/?ip=" + encodeURIComponent(ip), 8000)
+      .then(data => {
+        if (data && (data.error || data.success === false)) {
+          throw new Error(data.message || data.error || "Lookup failed");
+        }
+        return sourceResult("ipapi.is", data);
+      })
+      .catch(error => sourceResult("ipapi.is", null, error))
   ];
 
   if (env && env.ABUSEIPDB_API_KEY) {
@@ -117,8 +137,10 @@ async function lookupIP(ip, request, env) {
   const sources = await Promise.all(tasks);
   const who = sources.find(x => x.source === "ipwho.is");
   const api = sources.find(x => x.source === "ipapi.co");
+  const ipis = sources.find(x => x.source === "ipapi.is");
   const whoData = who && who.data || {};
   const apiData = api && api.data || {};
+  const ipisData = ipis && ipis.data || {};
   const connection = whoData.connection || {};
   const security = whoData.security || {};
 
@@ -162,10 +184,12 @@ async function lookupIP(ip, request, env) {
   };
 
   const privacy = {
-    vpn: typeof security.vpn === "boolean" ? security.vpn : null,
-    proxy: typeof security.proxy === "boolean" ? security.proxy : null,
-    tor: typeof security.tor === "boolean" ? security.tor : null,
-    hosting: typeof security.hosting === "boolean" ? security.hosting : null,
+    vpn: firstBool([security.vpn, ipisData.is_vpn]),
+    proxy: firstBool([security.proxy, ipisData.is_proxy]),
+    tor: firstBool([security.tor, ipisData.is_tor]),
+    hosting: firstBool([security.hosting, ipisData.is_datacenter]),
+    relay: firstBool([ipisData.is_relay, ipisData.is_tor_relay]),
+    satellite: firstBool([ipisData.is_satellite, ipisData.satellite]),
     abuseConfidenceScore: null,
     reports: null
   };
@@ -177,10 +201,13 @@ async function lookupIP(ip, request, env) {
     privacy.reports = abuse.data.data.totalReports ?? null;
   }
 
-  const signals = [privacy.vpn, privacy.proxy, privacy.tor, privacy.hosting];
+  const signals = [
+    privacy.vpn, privacy.proxy, privacy.tor,
+    privacy.hosting, privacy.relay, privacy.satellite
+  ];
   const positiveSignals = signals.filter(value => value === true).length;
   const unknownSignals = signals.filter(value => value === null).length;
-  let riskScore = positiveSignals * 20;
+  let riskScore = positiveSignals * 17;
 
   if (typeof privacy.abuseConfidenceScore === "number") {
     riskScore = Math.max(
@@ -205,6 +232,7 @@ async function lookupIP(ip, request, env) {
     version: VERSION,
     timestamp: new Date().toISOString(),
     ip,
+    ipFamily: ip.includes(":") ? "IPv6" : "IPv4",
     cloudflare,
     location,
     network,
@@ -348,6 +376,7 @@ const PAGE = String.raw`<!DOCTYPE html>
 :root{color-scheme:dark;--bg:#080d1c;--glass:rgba(255,255,255,.075);--line:rgba(255,255,255,.14);--text:#f3f6ff;--muted:#9ca9c4;--cyan:#72e2ee;--green:#69e5b1;--red:#ff7c91;--yellow:#ffd47d}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-height:100vh;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:radial-gradient(ellipse at 15% 5%,rgba(69,105,205,.27),transparent 36%),radial-gradient(ellipse at 90% 15%,rgba(143,87,220,.22),transparent 34%),radial-gradient(ellipse at 55% 90%,rgba(40,170,190,.13),transparent 40%),var(--bg);background-attachment:fixed}
 button,select{font:inherit}button{color:white;border:1px solid rgba(255,255,255,.16);background:linear-gradient(135deg,rgba(104,151,255,.28),rgba(143,112,255,.22));border-radius:13px;padding:11px 16px;cursor:pointer;transition:.2s}button:hover{transform:translateY(-1px)}button:disabled{opacity:.45;cursor:not-allowed;transform:none}select{color:white;background:rgba(18,27,50,.95);border:1px solid var(--line);border-radius:12px;padding:10px 12px}option{background:#111a30}
+
 .shell{width:min(1180px,calc(100% - 30px));margin:auto;padding:28px 0 70px}header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}.brand{display:flex;align-items:center;gap:12px}.logo{width:43px;height:43px;border-radius:15px;display:grid;place-items:center;font-size:21px;background:linear-gradient(135deg,#74b5ff,#a78bfa);box-shadow:0 8px 28px rgba(95,130,255,.3)}.brand h1{font-size:19px;margin:0}.brand p{color:var(--muted);font-size:11px;margin:4px 0 0}.status-pill{border:1px solid var(--line);background:var(--glass);padding:8px 12px;border-radius:999px;color:var(--green);font-size:12px;backdrop-filter:blur(20px)}
 .hero{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:28px;padding:28px;background:linear-gradient(130deg,rgba(96,139,235,.19),rgba(166,125,230,.12),rgba(255,255,255,.045));box-shadow:0 22px 70px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.13);backdrop-filter:blur(24px)}.hero:after{content:"";position:absolute;width:260px;height:260px;border-radius:50%;right:-90px;top:-150px;background:rgba(111,164,255,.2);filter:blur(35px)}.eyebrow{color:var(--cyan);font-size:12px;letter-spacing:2px}.hero h2{font-size:clamp(25px,5vw,42px);margin:12px 0 9px}.hero p{color:var(--muted);margin:0;line-height:1.7;max-width:700px}.hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}.primary{background:linear-gradient(120deg,#477fe9,#8b71df);border:0}
 .nav{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin:18px 0 22px}.nav a{text-decoration:none;color:var(--muted);text-align:center;border:1px solid var(--line);background:var(--glass);border-radius:15px;padding:13px 5px;font-size:12px;backdrop-filter:blur(18px)}.nav a:hover{color:white;background:rgba(255,255,255,.11)}.nav b{display:block;color:var(--cyan);font-size:11px;margin-bottom:5px}
@@ -359,7 +388,7 @@ button,select{font:inherit}button{color:white;border:1px solid rgba(255,255,255,
 <body>
 <div class="shell">
 <header><div class="brand"><div class="logo">⌁</div><div><h1>MY IP PANEL</h1><p>NETWORK · PRIVACY · PERFORMANCE</p></div></div><div class="status-pill" id="status">● 系统就绪</div></header>
-<section class="hero"><div class="eyebrow">NETWORK INTELLIGENCE CENTER</div><h2>你的网络，一目了然。</h2><p>融合 Cloudflare、IP 情报数据库和浏览器本地检测，查看 IP、网络归属、隐私风险及实际下载性能。</p><div class="hero-actions"><button class="primary" id="refreshBtn">立即检测</button><button id="copyIPBtn">复制当前 IP</button></div></section>
+<section class="hero"><div class="eyebrow">NETWORK INTELLIGENCE CENTER</div><h2>你的网络，一目了然。</h2><p>无论开不开魔法（VPN / 代理），都能精准识别你的 IPv4 / IPv6 出口，并罗列 9 项隐私指标（VPN、代理、Tor、机房、中继、卫星网络、WebRTC 泄露、双栈一致性、真实 IP 暴露评估），一眼就能看出有没有泄露真实 IP。</p><div class="hero-actions"><button class="primary" id="refreshBtn">立即检测</button><button id="copyIPBtn">复制当前 IP</button></div></section>
 <nav class="nav"><a href="#overview"><b>01</b>IP 概览</a><a href="#network"><b>02</b>地理与网络</a><a href="#privacy"><b>03</b>隐私安全</a><a href="#cloudflare"><b>04</b>Cloudflare</a><a href="#speed"><b>05</b>网络测速</a></nav>
 
 <section class="section" id="overview">
@@ -381,11 +410,22 @@ button,select{font:inherit}button{color:white;border:1px solid rgba(255,255,255,
 </section>
 
 <section class="section" id="privacy">
-<div class="section-head"><h3>03 / 隐私安全</h3><small>Privacy & Leak Checks</small></div>
-<div class="grid"><div class="metric"><label>VPN 信号</label><strong id="vpn">未知</strong></div><div class="metric"><label>Proxy 信号</label><strong id="proxy">未知</strong></div><div class="metric"><label>Tor 信号</label><strong id="tor">未知</strong></div><div class="metric"><label>Hosting 信号</label><strong id="hosting">未知</strong></div></div>
+<div class="section-head"><h3>03 / 隐私安全 · 9 项指标</h3><small>Privacy & Leak Checks</small></div>
+<div class="grid">
+<div class="metric"><label>1 · VPN 信号</label><strong id="vpn">未知</strong></div>
+<div class="metric"><label>2 · 代理 Proxy</label><strong id="proxy">未知</strong></div>
+<div class="metric"><label>3 · Tor 信号</label><strong id="tor">未知</strong></div>
+<div class="metric"><label>4 · 机房 Hosting</label><strong id="hosting">未知</strong></div>
+<div class="metric"><label>5 · 中继 Relay</label><strong id="relay">未知</strong></div>
+<div class="metric"><label>6 · 卫星网络</label><strong id="satellite">未知</strong></div>
+<div class="metric"><label>7 · WebRTC 泄露</label><strong id="leakWebrtc">未检测</strong></div>
+<div class="metric"><label>8 · 双栈出口一致性</label><strong id="leakStack">未检测</strong></div>
+<div class="metric"><label>9 · 真实 IP 暴露评估</label><strong id="leakVerdict">未检测</strong><div class="sub">综合启发式判断</div></div>
+</div>
+
 <div class="two" style="margin-top:12px">
-<div class="panel"><h4>浏览器本地检测</h4><div class="kv"><span>WebRTC 候选地址</span><span id="webrtc">未检测</span></div><div class="kv"><span>IPv4 出口检测</span><span id="ipv4">未检测</span></div><div class="kv"><span>IPv6 出口检测</span><span id="ipv6">未检测</span></div><div class="kv"><span>浏览器环境</span><span id="fingerprint">未检测</span></div><div class="actions"><button id="browserCheckBtn">运行浏览器检测</button></div></div>
-<div class="panel"><h4>隐私风险说明</h4><p class="note">VPN、Proxy、Tor 和 Hosting 来自 IP 数据库判断，不是对设备或个人身份的确认。</p><p class="note">WebRTC 检测只在当前浏览器本地处理候选地址，不会上传候选地址到本 Worker。</p><p class="note">纯网页无法直接读取系统 DNS 解析器，因此不能据此声称“没有 DNS 泄漏”。严格 DNS 检测需要自有权威域名和查询日志。</p><p class="note">浏览器环境信息仅作基础展示，不是唯一设备指纹。</p></div>
+<div class="panel"><h4>浏览器本地检测（IPv4 / IPv6 双栈出口）</h4><div class="kv"><span>IPv4 出口地址</span><span id="ipv4">未检测</span></div><div class="kv"><span>IPv6 出口地址</span><span id="ipv6">未检测</span></div><div class="kv"><span>WebRTC 候选地址</span><span id="webrtc">未检测</span></div><div class="kv"><span>浏览器环境</span><span id="fingerprint">未检测</span></div><div class="actions"><button id="browserCheckBtn">运行浏览器检测</button></div></div>
+<div class="panel"><h4>隐私风险说明</h4><p class="note">VPN、代理、Tor、机房、中继、卫星网络来自 IP 数据库判断，不是对设备或个人身份的确认。</p><p class="note">无论开不开魔法，第 7-9 项都会通过浏览器直接探测真实出口：强制分别访问 IPv4-only 与 IPv6-only 接口，并与 Worker 看到的 IP 比对，不一致即提示可能泄露。</p><p class="note">WebRTC 检测只在当前浏览器本地处理候选地址，不会上传候选地址到本 Worker。</p><p class="note">纯网页无法直接读取系统 DNS 解析器，因此不能据此声称“没有 DNS 泄漏”。严格 DNS 检测需要自有权威域名和查询日志。</p><p class="note">浏览器环境信息仅作基础展示，不是唯一设备指纹。</p></div>
 </div>
 <div class="panel" style="margin-top:12px"><h4>AbuseIPDB 声誉数据</h4><div class="kv"><span>滥用置信度</span><span id="abuseScore">未配置或不可用</span></div><div class="kv"><span>举报数量</span><span id="abuseReports">未配置或不可用</span></div><p class="note">如需启用，请在 Worker Settings → Variables and Secrets 中添加 Secret：ABUSEIPDB_API_KEY。</p></div>
 </section>
@@ -410,6 +450,8 @@ button,select{font:inherit}button{color:white;border:1px solid rgba(255,255,255,
 const $ = id => document.getElementById(id);
 let currentIP = "";
 let activeController = null;
+const exitAddresses = { v4: null, v6: null };
+let webrtcCandidates = new Set();
 
 function setText(id, value) {
   $(id).textContent = value === null || value === undefined || value === "" ? "未知" : String(value);
@@ -433,7 +475,8 @@ async function refreshAll() {
     currentIP = data.ip || "";
 
     setText("ip", data.ip);
-    setText("ipVersion", data.ip && data.ip.includes(":") ? "IPv6 地址" : "IPv4 地址");
+    const family = data.ipFamily || (data.ip && data.ip.includes(":") ? "IPv6" : "IPv4");
+    setText("ipVersion", family + " 地址（Worker 侧识别 · 浏览器出口见 03 区）");
     setText("country", data.location.country);
     setText("city", data.location.city);
     setText("asn", data.network.asn);
@@ -459,6 +502,8 @@ async function refreshAll() {
     displayBool("proxy", data.privacy.proxy);
     displayBool("tor", data.privacy.tor);
     displayBool("hosting", data.privacy.hosting);
+    displayBool("relay", data.privacy.relay);
+    displayBool("satellite", data.privacy.satellite);
     setText("abuseScore", data.privacy.abuseConfidenceScore == null ? "未配置或不可用" : data.privacy.abuseConfidenceScore + " / 100");
     setText("abuseReports", data.privacy.reports == null ? "未配置或不可用" : data.privacy.reports);
 
@@ -507,18 +552,29 @@ async function runRDAP() {
   }
 }
 
+function isPrivateIP(value) {
+  if (!value || value === "0.0.0.0") return true;
+  if (/^(?:10\.|127\.|169\.254\.|192\.168\.)/.test(value)) return true;
+  if (/^172\.(?:1[6-9]|2\d|3[01])\./.test(value)) return true;
+  if (/^(?:fc|fd)/i.test(value)) return true;
+  if (/^fe80/i.test(value)) return true;
+  if (value === "::1") return true;
+  return false;
+}
+
 async function runWebRTC() {
   if (!window.RTCPeerConnection) { setText("webrtc", "浏览器不支持"); return; }
   setText("webrtc", "检测中…");
+  webrtcCandidates = new Set();
   let pc;
   try {
     pc = new RTCPeerConnection({ iceServers: [] });
     pc.createDataChannel("check");
-    const found = new Set();
+    const found = webrtcCandidates;
     pc.onicecandidate = event => {
       if (!event.candidate) return;
       const candidate = event.candidate.candidate || "";
-      const matches = candidate.match(/(?:\\d{1,3}\\.){3}\\d{1,3}|[0-9a-fA-F:]{3,}/g);
+      const matches = candidate.match(/(?:\d{1,3}\.){3}\d{1,3}|[0-9a-fA-F:]{3,}/g);
       if (matches) matches.forEach(value => found.add(value));
     };
     await pc.setLocalDescription(await pc.createOffer());
@@ -539,11 +595,83 @@ async function checkExternalIP(url, targetId) {
     if (!response.ok) throw new Error("HTTP " + response.status);
     const data = await response.json();
     const address = data.ip || data.IP || "未知";
-    setText(targetId, address + (currentIP && address !== currentIP ? "（与 Worker IP 不同）" : ""));
+    const slot = targetId === "ipv4" ? "v4" : "v6";
+    exitAddresses[slot] = address;
+    const workerIsV6 = !!(currentIP && currentIP.includes(":"));
+    const addressIsV6 = address.includes(":");
+    const sameFamily = workerIsV6 === addressIsV6;
+    const suffix = currentIP && sameFamily && address !== currentIP
+      ? "（与 Worker IP 不同 ⚠）"
+      : "";
+    setText(targetId, address + suffix);
+    return address;
   } catch {
     setText(targetId, "不可用 / CORS / 超时");
+    return null;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+function analyzeLeak() {
+  const v4 = exitAddresses.v4;
+  const v6 = exitAddresses.v6;
+  const worker = currentIP;
+
+  const publicCandidates = [...webrtcCandidates].filter(value => !isPrivateIP(value));
+  const sameFamilyDiff = [];
+  if (worker && v4 && !worker.includes(":") && v4 !== worker) {
+    sameFamilyDiff.push("IPv4 出口 " + v4);
+  }
+  if (worker && v6 && worker.includes(":") && v6 !== worker) {
+    sameFamilyDiff.push("IPv6 出口 " + v6);
+  }
+  const webrtcDiff = publicCandidates.filter(value => value !== worker);
+
+  const stackEl = $("leakStack");
+  if (worker && (v4 || v6)) {
+    if (sameFamilyDiff.length) {
+      stackEl.textContent = "不一致 ⚠";
+      stackEl.className = "bad";
+    } else {
+      stackEl.textContent = "一致 ✓";
+      stackEl.className = "good";
+    }
+  } else {
+    stackEl.textContent = "数据不足";
+    stackEl.className = "muted";
+  }
+
+  const webrtcEl = $("leakWebrtc");
+  if (publicCandidates.length) {
+    if (webrtcDiff.length) {
+      webrtcEl.textContent = "发现异常地址 ⚠";
+      webrtcEl.className = "bad";
+    } else {
+      webrtcEl.textContent = "未发现泄露 ✓";
+      webrtcEl.className = "good";
+    }
+  } else if (webrtcCandidates.size) {
+    webrtcEl.textContent = "仅内网地址 ✓";
+    webrtcEl.className = "good";
+  } else {
+    webrtcEl.textContent = "无候选地址 ✓";
+    webrtcEl.className = "good";
+  }
+
+  const verdictEl = $("leakVerdict");
+  if (webrtcDiff.length) {
+    verdictEl.textContent = "WebRTC 暴露非出口公网地址，疑似泄露真实 IP";
+    verdictEl.className = "bad";
+  } else if (sameFamilyDiff.length) {
+    verdictEl.textContent = "出口地址不一致，疑似代理绕过或真实 IP 泄露";
+    verdictEl.className = "warn";
+  } else if (!v4 && !v6) {
+    verdictEl.textContent = "浏览器出口数据不足，无法评估";
+    verdictEl.className = "muted";
+  } else {
+    verdictEl.textContent = "未发现真实 IP 泄露迹象";
+    verdictEl.className = "good";
   }
 }
 
@@ -557,13 +685,16 @@ function localBrowserInfo() {
 
 async function browserChecks() {
   $("browserCheckBtn").disabled = true;
+  $("leakVerdict").textContent = "评估中…";
+  $("leakVerdict").className = "muted";
   try {
     localBrowserInfo();
     await Promise.all([
       runWebRTC(),
-      checkExternalIP("https://api.ipify.org?format=json", "ipv4"),
-      checkExternalIP("https://api64.ipify.org?format=json", "ipv6")
+      checkExternalIP("https://api4.ipify.org?format=json", "ipv4"),
+      checkExternalIP("https://api6.ipify.org?format=json", "ipv6")
     ]);
+    analyzeLeak();
   } finally {
     $("browserCheckBtn").disabled = false;
   }
@@ -705,12 +836,13 @@ window.addEventListener("scroll", () => {
   $("topBtn").style.display = window.scrollY > 350 ? "block" : "none";
 });
 $("topBtn").addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
-$("version").textContent = "2026.12.06-liquid-glass-v3";
+$("version").textContent = "2026.12.06-privacy9-v1";
 refreshAll();
 healthCheck();
 </script>
 </body>
 </html>`;
+
 
 export default {
   async fetch(request, env, ctx) {
@@ -827,3 +959,4 @@ export default {
     }, 404);
   }
 };
+

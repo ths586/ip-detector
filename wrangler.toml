@@ -1,0 +1,10 @@
+name = "my-ip-panel"
+main = "worker.js"
+compatibility_date = "2026-12-06"
+
+# 可选：AbuseIPDB 声誉数据（也可在 Dashboard → Settings → Secrets 里添加）
+# [vars]
+# ABUSEIPDB_API_KEY = ""
+
+[observability]
+enabled = true
