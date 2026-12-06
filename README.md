@@ -19,4 +19,4 @@
 *(无需配置环境变量或 KV 数据库，开箱即用！)*
 
 ## 📄 开源协议
-[MIT](LICENSE)
+[MIT License](LICENSE)
