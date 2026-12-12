@@ -1,101 +1,69 @@
-🌐 IP Detector — Cloudflare Worker IP 检测面板
+# 🌐 My IP Panel - 苹果液态玻璃风网络情报中心
 
-单文件、零依赖、免服务器的 Cloudflare Worker IP 检测与网络测速面板。
+> **单文件、零依赖、免服务器**的 Cloudflare Worker 面板。采用极其惊艳的 Apple Liquid Glass（液态玻璃）UI，支持亮暗色自适应。深度聚合多源 IP 情报、10 项隐私泄露检测、权威 DNS 探测与极速测速。
 
-拥有极具质感的液态玻璃（Liquid Glass）UI、原生防崩机制、多源聚合 IP
-画像、九宫格隐私检测，以及最高 2GB 下载测速功能。
+👉 **在线演示 (Demo)**: [https://liuvideostar.cc.cd/](https://liuvideostar.cc.cd/)
 
-在线演示（Demo）：https://liuvideostar.cc.cd/
+## ✨ 核心特性 (v2.0 重大更新)
 
-✨ 核心特性
+### 🎨 极致的视觉体验
+- **Apple Liquid Glass 设计**：纯 CSS 实现的动态光影、高光折射、毛玻璃边缘，完美适配手机与 PC 端。
+- **主题自适应**：支持跟随系统切换亮色 / 暗色模式，支持鼠标 3D 视差悬停特效。
 
-🎨 液态玻璃 UI - 纯 CSS 实现的液态玻璃视觉效果 -
-半透明折射、背景模糊、高光边缘与动态光晕 - PC 端双列网格与顶部导航 -
-手机端 App 式底部导航 - 五大功能板块 - 页面顶部快捷返回按钮 -
-PC、手机双端自适应
+### 🛡️ 10 项深度隐私与安全检测
+- **多源防崩聚合**：交叉比对 `ipwho.is` / `ipapi.is` / `IP2Location` 等数据，采用“投票机制”，冲突时标记未知，绝不盲目误报。
+- **隐私指标**：精准识别 VPN、代理 Proxy、Tor、机房 Hosting、中继 Relay、卫星网络等。
+- **WebRTC 真实探测**：浏览器本地收集真实候选地址，检测代理是否漏 IP。
+- **双栈一致性**：强制分别请求 IPv4 / IPv6 接口，比对同地址族出口是否一致。
+- **权威 DNS 解析器检测**（选配）：接入 Cloudflare DNS Analytics，直接查看你的 DNS 请求到底从哪个递归解析器发出。
+- **真实 IP 暴露评估**：综合所有信号，给出智能风险预警。
 
-🌍 多源 IP 信息聚合 - Cloudflare 原生连接信息 - ipwho.is 与 ipapi.co
-多源数据查询 - RDAP 注册信息查询 - IP 地址、国家、地区、城市 - ASN
-自治系统及组织信息 - ISP 网络运营商信息 - 多源数据融合与异常兜底机制
+### 🌐 高级网络情报 (IP2Location 支持)
+- 支持接入专属 `IP2LOCATION_API_KEY`，获取极其精准的地理位置与 ASN。
+- 支持一键查询任意域名的 WHOIS 注册信息。
+- 支持查询当前 IP 的托管域名（Hosted Domains）反查。
 
-🛡️ 九宫格隐私与风险检测 - VPN - Proxy（代理） - Tor -
-Hosting（数据中心） - Relay（中继） - Satellite（卫星网络） -
-网络风险信息 - IP 暴露及隐私相关指标
+### ⚡ 网络测速
+- 反向代理 Cloudflare 官方测速节点，支持 10MB - 2GB 超大文件下载测试，实时绘制速度曲线。
+- 支持 10MB 上传测速。
 
-检测结果受数据源覆盖范围影响，仅供参考。
+---
 
-⚡ 极速网络测速
+## 🚀 一键部署指南（零成本）
 
-下载测速规格： - 10 MB - 25 MB - 50 MB - 100 MB - 500 MB - 1 GB - 2 GB
+1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/)，进入 **Workers & Pages**。
+2. 点击 **Create** -> **Worker**，命名后点击 **Deploy**。
+3. 点击 **Edit Code**，将本项目的 `worker.js` 全部代码粘贴进去，点击右上角 **Deploy** 即可。
+*(基础功能完全免费，无需配置任何数据库或环境变量！)*
 
-上传测速规格： - 1 MB - 5 MB - 10 MB
+---
 
-支持多种传输规格，方便测试不同网络环境下的下载和上传表现。
+## ⚙️ 进阶配置（可选，为了更强大的功能）
 
-注意：大规格测速会消耗较多流量，实际速度取决于网络线路、Cloudflare
-节点、设备性能及浏览器环境。
+如果你想解锁极致的准确度或隐藏功能，请在 Worker 的 `Settings` -> `Variables and Secrets` 中添加以下配置：
 
-🔍 浏览器与连接检测 - WebRTC 检测 - IPv4 / IPv6 连通性检测 -
-浏览器网络环境检测 - Cloudflare 连接信息展示
+### 1. IP2Location 增强 (推荐)
+用于提升 IP 情报准确度、解锁 WHOIS 和托管域名查询。
+- **名称**: `IP2LOCATION_API_KEY`
+- **值**: 去 [ip2location.io](https://www.ip2location.io/) 注册免费账号获取（每月 5 万次免费额度）。
 
-🔌 API 接口
+### 2. AbuseIPDB 欺诈评分
+用于展示 IP 的滥用举报记录。
+- **名称**: `ABUSEIPDB_API_KEY`
+- **值**: 去 [abuseipdb.com](https://www.abuseipdb.com/) 注册免费账号获取。
 
-/api/health — 服务健康检查 /api/check — IP 综合信息检测 /api/rdap — IP
-注册信息查询 /api/ping — 网络延迟检测 /api/speedtest — 下载测速
-/api/upload-test — 上传测速
+### 3. 权威 DNS 解析器检测
+利用 Cloudflare 自身的日志系统，查询 DNS 究竟是从哪里发出的。
+- **名称**: `CF_DNS_ANALYTICS_TOKEN` (Secret) -> 填入你在 CF 创建的有 `Zone.Analytics.Read` 权限的 API Token。
+- **名称**: `CF_DNS_ZONE_ID` (变量) -> 填入你的域名的 Zone ID。
+- **名称**: `DNS_TEST_DOMAIN` (可选) -> 填入你的域名，默认使用 `liuvideostar.cc.cd`。
 
-🚀 部署方法
+---
 
-无需独立服务器，无需安装依赖，无需 KV 数据库。
+## 🛡️ 隐私与安全说明
+- 本项目所有数据均来自公开的第三方 IP 数据库或 Cloudflare 官方接口。
+- 查询 IP 时，Worker 会将目标 IP 发送给上述服务商，但**不会**收集或存储任何用户的真实身份信息。
+- 前端代码极其干净，**未引入任何**外部 CDN、统计代码或追踪脚本。
 
-1.  登录 Cloudflare 控制台：https://dash.cloudflare.com/
-2.  进入 Workers & Pages。
-3.  点击 Create → Worker，创建 Worker。
-4.  点击 Edit Code。
-5.  将本项目 worker.js 的完整代码粘贴进去。
-6.  点击右上角 Deploy。
-7.  使用 Cloudflare 分配的 Worker 域名访问。
-
-🔐 可选配置
-
-项目支持可选的 AbuseIPDB 数据源： - Secret 名称：ABUSEIPDB_API_KEY -
-Secret 值：自己的 AbuseIPDB API Key
-
-不配置时，仍可使用其他可用 IP 数据源。
-
-请勿将 API Key 等敏感信息直接提交到公开仓库。
-
-⚠️ 使用说明
-
--   IP 地理位置通常是网络出口的大致位置，不代表设备的精确物理位置。
--   VPN、Proxy、Tor 等检测无法保证百分之百准确。
--   多个数据源可能返回不同的信息。
--   浏览器检测能力受系统和浏览器权限限制。
--   500MB、1GB、2GB 等大规格测速会产生大量流量，请谨慎使用。
--   本项目仅提供网络检测参考，不构成安全审计结论。
-
-🤝 项目协作与整理声明
-
-本项目由项目发起者本人、ChatGPT、DeepSeek
-和通义千问（Qwen）共同参与整理、讨论、设计与完善。
-
-项目发起者负责整体构思、功能需求、实际测试和最终整合；ChatGPT、DeepSeek
-与通义千问参与技术讨论、代码辅助、问题排查、功能优化及文档整理。
-
-特别感谢： - ChatGPT：技术分析、代码辅助、功能规划与优化建议 -
-DeepSeek：代码整理、技术讨论与问题排查 -
-通义千问（Qwen）：技术辅助、方案讨论与文档完善 -
-项目发起者：需求设计、项目整合、实际测试与持续维护
-
-这是一个由人类与 AI 协作整理和持续完善的项目。
-
-📌 项目信息
-
-项目名称：IP Detector 项目版本：2026.12.06-liquid-glass-v3
-运行平台：Cloudflare Workers 项目形式：单文件 JavaScript
-在线演示：https://liuvideostar.cc.cd/
-GitHub：https://github.com/ths586/ip-detector
-
-📄 License
-
-本项目采用 MIT License，具体授权条款请查看仓库中的 LICENSE 文件。
+## 📄 开源协议
+[MIT](LICENSE)
